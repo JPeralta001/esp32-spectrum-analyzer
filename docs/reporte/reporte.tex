@@ -1,0 +1,504 @@
+% =============================================================================
+%  Práctica 2 - Analizador de espectro en tiempo real con ESP32
+%  Plantilla de reporte técnico a DOS COLUMNAS (formato IEEE, conferencia)
+%
+%  Overleaf: Menu -> Compiler = pdfLaTeX. Sube este archivo y la carpeta figuras/.
+%  Todo lo que aparece en ROJO entre corchetes es un pendiente: \pend{...}.
+%  Para ver qué falta, busca "\pend" (Ctrl+F) en el código fuente.
+%  Límite de la práctica: 12 páginas sin contar anexos.
+% =============================================================================
+\documentclass[conference,letterpaper]{IEEEtran}
+
+% ---- Idioma y codificación --------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}   % "Tabla" en lugar de "Cuadro"
+\usepackage{lmodern}
+
+% ---- Paquetes -----------------------------------------------------------------
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}                 % tablas con \toprule, \midrule, \bottomrule
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+% ---- Macros propias -------------------------------------------------------------
+% Pendiente: texto en rojo que debes reemplazar antes de entregar.
+\newcommand{\pend}[1]{\textcolor{red}{[#1]}}
+% Figura con respaldo: si figuras/<nombre>.pdf o .png no existe, dibuja un recuadro.
+\newcommand{\figura}[3]{%
+  \IfFileExists{figuras/#1.pdf}{\includegraphics[width=#2]{figuras/#1.pdf}}{%
+  \IfFileExists{figuras/#1.png}{\includegraphics[width=#2]{figuras/#1.png}}{%
+  \fbox{\parbox[c][3.2cm][c]{0.92#2}{\centering\footnotesize
+        \pend{Falta figuras/#1.pdf o .png}\\[2pt]#3}}}}}
+
+% Estilo de código (C/C++ y Python) que acepta acentos en los comentarios.
+\lstset{
+  basicstyle=\ttfamily\scriptsize, columns=fullflexible, breaklines=true,
+  frame=single, rulecolor=\color{gray!60}, backgroundcolor=\color{gray!5},
+  keywordstyle=\color{blue!60!black}\bfseries, commentstyle=\color{green!40!black},
+  stringstyle=\color{orange!60!black}, numbers=left, numberstyle=\tiny\color{gray},
+  xleftmargin=1.5em, framexleftmargin=1.2em, showstringspaces=false,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1
+           {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1 {Ñ}{{\~N}}1
+}
+
+\begin{document}
+
+% =============================================================================
+\title{Analizador de espectro en tiempo real\\con un microcontrolador ESP32}
+
+\author{%
+\IEEEauthorblockN{\pend{Nombre Apellido 1}, \pend{Nombre Apellido 2}}
+\IEEEauthorblockA{Señales y Sistemas, \pend{Grupo}\\
+\pend{Institución}\\
+Entrega: 2 de diciembre de 2026}}
+
+\maketitle
+
+% =============================================================================
+\begin{abstract}
+Se diseñó e implementó un analizador de espectro en tiempo real basado en un
+ESP32. El microcontrolador adquiere la señal con su ADC en modo continuo (DMA) a
+$f_s = 16$\,kHz, calcula cada 50\,ms una FFT de $N = 2048$ puntos con ventana de
+Hann, expresa la magnitud en dBFS, la cuantifica a 8\,bits y la transmite a la PC
+con un protocolo binario a 921\,600\,bps. Un receptor en Python sincroniza las
+tramas, detecta pérdidas y grafica el espectro. Se validó la resolución en
+frecuencia, la escala de amplitud, el efecto de la ventana y el aliasing. El
+procesamiento de cada trama tarda en promedio 4.9\,ms, el 10\,\% del tiempo
+disponible. Como extras se construyó una etapa analógica para un micrófono electret
+y un identificador de notas que reconoció las 12 notas de la octava 5.
+\pend{Ajustar con los resultados finales.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+FFT, ventana de Hann, dBFS, aliasing, ESP32, FreeRTOS, tiempo real.
+\end{IEEEkeywords}
+
+% =============================================================================
+\section{Introducción}
+% Qué es un analizador de espectro, para qué sirve y qué se hizo.
+El análisis en el dominio de la frecuencia permite ver cuánta energía tiene una
+señal en cada frecuencia. Un analizador de espectro digital muestrea la señal,
+toma bloques de $N$ muestras y calcula su transformada discreta de Fourier (DFT)
+con el algoritmo rápido FFT~\cite{oppenheim}.
+
+En esta práctica se implementó la cadena completa en un ESP32
+(Fig.~\ref{fig:bloques}): adquisición a $f_s=16$\,kHz, eliminación de la
+componente de DC, ventana de Hann~\cite{harris}, FFT de 2048 puntos, conversión a
+dBFS y cuantificación a 8\,bits, y su transmisión a la PC. El objetivo es
+\pend{1--2 oraciones con los objetivos en tus palabras}.
+
+El documento se organiza así: la Sección~\ref{sec:cuest} responde el cuestionario
+previo; la~\ref{sec:sistema} describe el firmware y el receptor; la~\ref{sec:analog}
+presenta la etapa analógica; la~\ref{sec:val} reporta la validación experimental
+(V1--V5); la~\ref{sec:notas} describe la identificación de notas; y la
+\ref{sec:concl} presenta las conclusiones.
+
+% =============================================================================
+\section{Cuestionario previo}\label{sec:cuest}
+% Respuestas completas en docs/CUESTIONARIO.md. Redáctalas con tus palabras.
+
+\textbf{P1.} La resolución en frecuencia es
+$\Delta f = f_s/N = 16\,000/2048 = 7.8125$\,Hz y la duración de una trama es
+$T = N/f_s = 2048/16\,000 = 128$\,ms. Se cumple que $\Delta f = 1/T$: para
+separar frecuencias más cercanas hay que observar la señal más tiempo. Como entre
+tramas solo avanzan 800 muestras (50\,ms), se obtienen 20 espectros por segundo.
+
+\textbf{P2.} Un tono de 1\,kHz cae en $k = 1000/7.8125 = 128$ exacto: el pico está
+en el bin 128 (0\,dBFS a plena escala) y los bins 127 y 129 quedan a
+$-6.02$\,dB por el lóbulo principal de Hann. Un tono de 1003.9\,Hz cae en
+$k = 128.5$, entre dos bins: su energía se reparte por igual entre los bins 128 y
+129, ambos 1.42\,dB abajo (pérdida por \emph{scalloping}~\cite{harris}).
+
+\textbf{P3.} Un paso de cuantificación vale
+$\Delta_q = 120\text{ dB}/255 \approx 0.47$\,dB. Como se trunca, el error queda
+en $[0, \Delta_q)$.
+
+\textbf{P4.} Tasa $= 20$ tramas/s $\times$ 1030\,B $\times$ 10\,bits/B
+$= 206\,000$\,bps. Los 10 bits por byte son 1 de inicio, 8 de datos y 1 de
+parada. Con 115\,200\,bps \textbf{no} alcanza: solo cabrían unas 11 tramas/s.
+A 921\,600\,bps el enlace se usa al 22\,\%.
+
+\textbf{P5.} El tono de 9\,kHz aparece en $|9000 - 16\,000| = 7$\,kHz (bin 896).
+Por encima de $f_s/2 = 8$\,kHz, las muestras de un seno de 9\,kHz son idénticas
+a las de uno de 7\,kHz:
+$\sin(2\pi\,9000\,n/f_s) = -\sin(2\pi\,7000\,n/f_s)$. Después de muestrear ya no
+se pueden distinguir; por eso el filtro antialiasing debe ir antes del ADC.
+
+% =============================================================================
+\section{Descripción del sistema}\label{sec:sistema}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{% el diagrama se escala para caber en el ancho de la página
+\begin{tikzpicture}[
+  font=\footnotesize, >=Stealth, node distance=4mm and 5mm,
+  blk/.style={draw, rounded corners=2pt, align=center, minimum height=10mm,
+              minimum width=19mm, fill=white},
+  tsk/.style={blk, fill=blue!6, minimum width=27mm},
+  lbl/.style={font=\scriptsize, midway, above}]
+  % Fila 1: cadena analógica y ADC
+  \node[blk] (mic) {Micrófono\\electret};
+  \node[blk, right=of mic] (pre) {Preamplificador\\$G=-R_{f1}/R_{g1}$};
+  \node[blk, right=of pre] (sk) {Filtro\\Sallen-Key\\$f_c\approx2.3$\,kHz};
+  \node[blk, right=of sk] (adc) {ADC 12\,bits\\+ DMA\\(GPIO34)};
+  % Fila 2: tareas del ESP32
+  \node[tsk, below=10mm of adc, xshift=-62mm] (acq) {\textbf{Tarea 1: adquisición}\\núcleo 0\\tramas de 2048,\\salto de 800};
+  \node[tsk, right=9mm of acq] (proc) {\textbf{Tarea 2: procesamiento}\\núcleo 1\\DC, Hann, FFT,\\dBFS, 8\,bits};
+  \node[tsk, right=9mm of proc] (tx) {\textbf{Tarea 3: transmisión}\\núcleo 0\\trama de la Tabla~3};
+  \node[blk, right=10mm of tx, fill=green!6] (pc) {PC (Python)\\sincronía, pérdidas,\\gráfica, notas};
+  % Flechas
+  \draw[->] (mic) -- (pre);
+  \draw[->] (pre) -- (sk);
+  \draw[->] (sk) -- (adc);
+  \draw[->] (adc.south) |- ++(0,-4mm) -| (acq.north) node[pos=0.25, above, font=\scriptsize] {32\,kHz $\rightarrow$ promedio de pares $\rightarrow$ 16\,kHz};
+  \draw[->] (acq) -- (proc) node[lbl] {cola \texttt{q\_raw}};
+  \draw[->] (proc) -- (tx) node[lbl] {cola \texttt{q\_tx}};
+  \draw[->] (tx) -- (pc) node[lbl] {UART} node[midway, below, font=\scriptsize] {921.6\,kbps};
+  % Recuadro del ESP32
+  \begin{scope}[on background layer]
+    \node[draw, dashed, gray, rounded corners, inner sep=3mm, fit=(adc)(acq)(tx),
+          label={[gray, font=\scriptsize]north east:ESP32 (FreeRTOS)}] {};
+  \end{scope}
+\end{tikzpicture}}
+\caption{Diagrama de bloques del sistema. Las tareas se comunican mediante colas
+que transportan índices de un \emph{pool} de buffers.}
+\label{fig:bloques}
+\end{figure*}
+
+\subsection{Firmware: adquisición}
+El ADC opera en modo continuo con \texttt{adc\_continuous}~\cite{espidf}: el hardware convierte
+al ritmo de su propio reloj y el DMA copia los resultados a memoria sin usar la
+CPU, de modo que $f_s$ es constante. En el ESP32 clásico el controlador no admite
+frecuencias menores a 20\,kHz; por eso se muestrea a 32\,kHz y se promedian pares
+de muestras para obtener 16\,kHz. Ese promedio equivale a un filtro de respuesta
+$|\cos(\pi f/32\,000)|$, de solo $-0.04$\,dB a 1\,kHz pero de $-2.2$\,dB a 7\,kHz y
+$-4.0$\,dB a 9\,kHz, lo que se considera en V3 y V4.
+
+Las muestras llegan a un buffer circular de 2048 posiciones. Cada 800 muestras
+nuevas se copia el buffer en orden cronológico y se entrega una trama, por lo que
+tramas consecutivas comparten 1248 muestras y se obtienen
+$16\,000/800 = 20$ espectros/s.
+
+\subsection{Firmware: procesamiento}
+La Tabla~\ref{tab:cadena} resume los pasos que se aplican a cada trama.
+La FFT es una implementación propia radix-2 de decimación en el tiempo~\cite{cooley}
+(11 etapas de mariposas, $\approx 11\,000$ productos complejos contra
+$N^2\approx4.2\times10^6$ de la DFT directa). Se verificó compilando el mismo
+código en la PC y comparándolo con NumPy: la diferencia fue de 0 cuentas en $q[k]$.
+
+\begin{table}[t]
+\centering
+\caption{Cadena de procesamiento por trama}
+\label{tab:cadena}
+\footnotesize
+\begin{tabular}{@{}l l@{}}
+\toprule
+Paso & Operación \\
+\midrule
+1. Quitar DC & $\tilde{x}[n] = x[n] - \frac{1}{N}\sum_m x[m]$ \\
+2. Hann & $w[n] = \tfrac12\left[1-\cos\frac{2\pi n}{N-1}\right]$ \\
+3. FFT & $X[k] = \sum_n \tilde{x}[n]w[n]e^{-j2\pi kn/N}$ \\
+4. Magnitud & $|X[k]|$, solo $k<1024$ \\
+5. dBFS & $20\log_{10}\left(|X[k]|/X_{\text{ref}}+\varepsilon\right)$, $X_{\text{ref}}=2^{20}$ \\
+6. Saturar & recorte a $[-120, 0]$\,dB \\
+7. 8 bits & $q[k]=\lfloor(\hat{X}_{dB}+120)\cdot255/120\rfloor$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La referencia $X_{\text{ref}} = A_{FS}\cdot\frac{N}{2}\cdot0.5 = 2^{20}$ es la
+magnitud que produce un seno de amplitud 2048 cuentas centrado en un bin: la FFT
+aporta $N/2$ y la ventana de Hann su ganancia coherente de 0.5. El
+Listado~\ref{lst:dc} muestra los Pasos 1 y 2.
+
+\begin{lstlisting}[language=C++, caption={Pasos 1 y 2 en \texttt{src/dsp.h}}, label={lst:dc}]
+uint32_t sum = 0;                      // Paso 1: media
+for (int n = 0; n < N; n++) sum += x[n];
+const float mean = (float)sum / (float)N;
+for (int n = 0; n < N; n++) {          // Paso 2: Hann
+    re_[n] = ((float)x[n] - mean) * win_[n];
+    im_[n] = 0.0f;
+}
+\end{lstlisting}
+
+\subsection{Firmware: tareas, colas y transmisión}
+El programa tiene tres tareas de FreeRTOS fijadas a núcleos
+(Fig.~\ref{fig:bloques}). La adquisición (prioridad máxima) y la transmisión
+comparten el núcleo 0; el procesamiento ocupa en exclusiva el núcleo 1, así la FFT
+no retrasa la lectura del ADC. Las colas transportan el \emph{índice} de un buffer
+de un \emph{pool}, no los 4\,KB de datos. Si no hay buffer libre, la trama se
+descarta, pero el contador avanza, y así la PC detecta la pérdida. La tarea de
+transmisión es la única que usa el puerto serie y envía la trama de la
+Tabla~\ref{tab:trama}.
+
+\begin{table}[t]
+\centering
+\caption{Formato de la trama serie (little-endian)}
+\label{tab:trama}
+\footnotesize
+\begin{tabular}{@{}l l l@{}}
+\toprule
+Bytes & Contenido & Descripción \\
+\midrule
+0--1 & \texttt{0xAA 0x55} & Sincronía \\
+2--3 & contador & 16 bits, detecta pérdidas \\
+4--5 & \texttt{N\_BINS} & 1024 \\
+6--1029 & $q[0..1023]$ & magnitudes de 8 bits \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Receptor en la PC}
+El receptor en Python acumula los bytes y busca \texttt{0xAA 0x55}. Valida
+$\texttt{N\_BINS}=1024$ para descartar falsas sincronías dentro de los datos y
+detecta pérdidas con el salto del contador, módulo $2^{16}$. Reconstruye cada bin
+con $X_{dB} = -120 + q\cdot120/255$ (Ec.~11 del enunciado) y grafica el espectro
+contra $f_k = k\,\Delta f$ con el eje vertical fijo en $[-120, 0]$\,dB. También
+muestra la frecuencia del pico máximo, ignorando el bin 0, que carece de
+significado tras quitar la DC. \pend{Opcional: captura de pantalla de la interfaz.}
+
+% =============================================================================
+\section{Etapa analógica (Extra A)}\label{sec:analog}
+% Esquemático, cálculos, respuesta en frecuencia medida y V4/V5 con y sin filtro.
+
+\begin{figure}[t]
+\centering
+\figura{esquematico}{\columnwidth}{Esquemático final (micrófono, preamplificador y Sallen-Key)}
+\caption{Esquemático de la etapa de acondicionamiento.}
+\label{fig:esquematico}
+\end{figure}
+
+El electret se polariza con $R_{mic} = $\,\pend{2.2 o 4.7}\,k$\Omega$ desde 3.3\,V
+(se midieron \pend{2.75}\,V en su terminal). El preamplificador inversor con
+MCP6002~\cite{mcp6002} tiene una ganancia $G = -R_{f1}/R_{g1} = -1\,\text{M}\Omega/4.7\,\text{k}\Omega
+\approx -213$ (46.6\,dB). La entrada no inversora se polariza a $V_{CC}/2$ con un
+divisor de 100\,k$\Omega$ desacoplado con 10\,$\mu$F, para que el ruido de la
+alimentación no se amplifique por la ganancia de ruido $1+R_{f1}/R_{g1}\approx214$.
+El filtro Sallen-Key de ganancia unitaria, con $R=4.7$\,k$\Omega$, $C_1=22$\,nF y
+$C_2=10$\,nF, tiene
+\begin{equation}
+f_c = \frac{1}{2\pi R\sqrt{C_1C_2}} \approx 2.28\ \text{kHz},\qquad
+Q = \frac{\sqrt{C_1C_2}}{2C_2} \approx 0.74 .
+\end{equation}
+El corte de graves de $C_1R_{g1}$ queda en 3.4\,Hz. El producto ganancia-ancho de
+banda del MCP6002 (1\,MHz) limita el preamplificador a unos 4.7\,kHz, por encima
+de $f_c$.
+
+\textbf{Ruido medido.} Sin señal, el ruido en GPIO34 es de
+$\sigma\approx18$--22 cuentas, con un piso plano de $\approx-66$\,dB por bin de
+0 a 8\,kHz. Que no decaiga por encima de $f_c$ indica que se origina en el propio
+ADC, después del filtro. Por eso la ganancia se elevó de $\times21$ (valores del
+enunciado) a $\times213$.
+
+\begin{figure}[t]
+\centering
+\figura{respuesta_frecuencia}{\columnwidth}{Respuesta medida vs.\ teórica (dB contra Hz)}
+\caption{Respuesta en frecuencia de la etapa analógica. \pend{completar}}
+\label{fig:respuesta}
+\end{figure}
+
+\pend{Describe cómo mediste la respuesta (ver docs/VALIDACION.md, sección 4) y
+compárala con la teoría (Fig.~\ref{fig:respuesta}).}
+
+% =============================================================================
+\section{Validación experimental}\label{sec:val}
+% Procedimiento y valores esperados: docs/VALIDACION.md
+Como no se contó con generador de funciones, las señales de prueba se obtuvieron
+de la salida de audio de la PC (48\,kHz), conectada a GPIO34 mediante un capacitor
+de 10\,$\mu$F y un divisor de polarización a 1.65\,V, sin filtro antialiasing. La
+amplitud aplicada se midió en el dominio del tiempo con las muestras crudas del
+ADC ($A=\sqrt2\,\mathrm{RMS}$, en cuentas). \pend{Confirmar o describir tu montaje.}
+
+\subsection{V1: tono centrado en un bin (1000 Hz)}
+
+\begin{table}[t]
+\centering
+\caption{V1: nivel aplicado vs.\ pico medido (bin 128)}
+\label{tab:v1}
+\footnotesize
+\begin{tabular}{@{}c c c c@{}}
+\toprule
+Aplicado (dBFS) & Medido (dBFS) & Bin & Diferencia (dB) \\
+\midrule
+\pend{ } & \pend{ } & \pend{128} & \pend{ } \\
+\pend{ } & \pend{ } & \pend{128} & \pend{ } \\
+\pend{ } & \pend{ } & \pend{128} & \pend{ } \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\figura{v1_1000Hz}{\columnwidth}{py generar\_figuras.py captura.csv v1\_1000Hz 2000 1000}
+\caption{V1: espectro de un seno de 1000\,Hz.}
+\label{fig:v1}
+\end{figure}
+
+\pend{Discusión.} Se espera el pico en $k=128$ con los vecinos a $-6.02$\,dB
+(lóbulo principal de Hann). La diferencia con el nivel aplicado debe quedar entre
+0 y 0.47\,dB por el truncamiento a 8 bits. Un seno de plena escala da $q=254$ y no
+255, porque la ventana con denominador $N-1$ tiene una ganancia coherente de
+0.49976. En una prueba preliminar acústica (bocina y micrófono) el pico cayó en
+$k=128$ con los vecinos a $-5.9$\,dB.
+
+\subsection{V2: tono entre dos bins (1003.9 Hz)}
+\pend{Caída medida respecto a V1: \_\_ dB} contra 1.42\,dB teóricos (1.43\,dB con la
+ventana de denominador $N-1$). Con un paso de cuantificación de 0.47\,dB se espera
+medir entre 0.9 y 1.9\,dB. Los bins 128 y 129 deben quedar iguales, como se
+observó en la prueba preliminar. \pend{Figura y discusión.}
+
+\subsection{V3: onda cuadrada de 500 Hz}
+
+\begin{table}[t]
+\centering
+\caption{V3: armónicos de la cuadrada (relativos a la fundamental)}
+\label{tab:v3}
+\footnotesize
+\begin{tabular}{@{}c c c c c@{}}
+\toprule
+$k$ & $f$ (Hz) & $20\log_{10}(1/k)$ & Esperado$^\dagger$ & Medido \\
+\midrule
+1 & 500  & 0      & 0      & 0 \\
+3 & 1500 & $-9.54$  & $-9.6$  & \pend{ } \\
+5 & 2500 & $-13.98$ & $-14.3$ & \pend{ } \\
+7 & 3500 & $-16.90$ & $-17.4$ & \pend{ } \\
+9 & 4500 & $-19.08$ & $-20.0$ & \pend{ } \\
+\bottomrule
+\multicolumn{5}{@{}l}{\scriptsize $^\dagger$ incluye el promedio de pares, $|\cos(\pi f/32\,000)|$.}
+\end{tabular}
+\end{table}
+
+\pend{Discusión.} Solo deben aparecer armónicos impares. Los armónicos por encima
+de 8\,kHz se doblan al muestrear y, para 500\,Hz con $f_s=16$\,kHz, el armónico $k$
+cae en $500(32-k)$\,Hz, justo encima de otro armónico impar (el 17.º sobre el 15.º).
+Esto explica las desviaciones en los armónicos altos.
+
+\subsection{V4: aliasing}
+
+\begin{table}[t]
+\centering
+\caption{V4: frecuencia aparente de tonos por encima de $f_s/2$}
+\label{tab:v4}
+\footnotesize
+\begin{tabular}{@{}c c c c c@{}}
+\toprule
+Tono & Teoría & Bin & Nivel esp.$^\dagger$ & Medido \\
+\midrule
+7\,kHz  & 7\,kHz & 896 & $-2.2$\,dB & \pend{ } \\
+9\,kHz  & 7\,kHz & 896 & $-4.0$\,dB & \pend{ } \\
+12\,kHz & 4\,kHz & 512 & $-8.3$\,dB & \pend{ } \\
+\bottomrule
+\multicolumn{5}{@{}l}{\scriptsize $^\dagger$ relativo al nivel aplicado, por el promedio de pares.}
+\end{tabular}
+\end{table}
+
+\pend{Discusión.} $f_{\text{alias}} = |f - 16\,000|$: los tonos de 7 y 9\,kHz son
+indistinguibles. \pend{Extra A: repetir con el Sallen-Key y comparar.}
+
+\subsection{V5: desempeño temporal}
+
+\begin{table}[t]
+\centering
+\caption{V5: desempeño temporal}
+\label{tab:v5}
+\footnotesize
+\begin{tabular}{@{}l c@{}}
+\toprule
+Métrica & Valor \\
+\midrule
+Procesamiento por trama, media & 4.9\,ms \pend{confirmar} \\
+Procesamiento por trama, máximo & 5.1\,ms \pend{confirmar} \\
+Tramas perdidas en 5 min & \pend{ } \\
+Tasa de actualización medida & \pend{ } espectros/s \\
+Uso del tiempo disponible (50\,ms) & $\approx10$\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\pend{Discusión.} El tiempo se mide con \texttt{esp\_timer\_get\_time()} alrededor
+de la cadena de procesamiento. Con 4.9\,ms de 50\,ms disponibles, el procesamiento
+usa $\approx10$\,\% de un núcleo, y el enlace serie, el 22\,\% de su capacidad
+(P4).
+
+% =============================================================================
+\section{Identificación de notas (Extra B)}\label{sec:notas}
+El algoritmo se ejecuta en la PC sobre los 1024 bins recibidos:
+(i)~busca picos que superen en 18\,dB la mediana del espectro;
+(ii)~refina su frecuencia con interpolación parabólica,
+$\delta = \tfrac12\frac{a-c}{a-2b+c}$, $f=(k+\delta)\Delta f$, lo que da una
+precisión mejor que $\Delta f$ (un bin equivale a $\approx26$ cents en Do$_5$);
+(iii)~prueba como fundamental cada pico dividido entre 1--4 y elige la candidata
+que maximiza la suma ponderada de las armónicas que explica, menos los picos que no
+explica; (iv)~convierte a nota con $69+12\log_2(f_0/440)$, con La$_4=440$\,Hz~\cite{iso16}; y
+(v)~publica la nota cuando aparece en 4 de las últimas 7 tramas.
+
+La separación mínima de la octava 5 es de 31.1\,Hz ($\approx4$ bins), mayor que el
+lóbulo principal de Hann ($\pm2$ bins), así que notas vecinas se distinguen. La
+Fig.~\ref{fig:nota} muestra un caso real en que el segundo armónico es más fuerte
+que la fundamental y aun así se identifica la nota correcta.
+
+\begin{figure}[t]
+\centering
+\figura{espectro_nota_real}{\columnwidth}{generada por generar\_figuras.py}
+\caption{Espectro real (micrófono electret) de Fa$\sharp_5$: el 2.º armónico
+(1480\,Hz) supera a la fundamental (740\,Hz); el algoritmo identifica
+$f_0=739.9$\,Hz.}
+\label{fig:nota}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\figura{notas_octava5_real}{\columnwidth}{generada por generar\_figuras.py}
+\caption{Las 12 notas de la octava 5 en orden aleatorio, reproducidas por bocina y
+captadas por el micrófono: nota reproducida (gris) vs.\ detectada (azul).}
+\label{fig:octava5}
+\end{figure}
+
+Con audio reproducido por la bocina de una laptop y captado por el micrófono, se
+identificaron 12/12 notas de la octava 5 (Fig.~\ref{fig:octava5}), con un tiempo
+de respuesta máximo de 0.57\,s, y 37/37 notas de Do$_3$ a Do$_6$. La octava 2 no se
+detectó: la bocina no reproduce frecuencias menores a $\approx130$\,Hz.
+\pend{Resultado en la prueba en clase.}
+
+% =============================================================================
+\section{Conclusiones}\label{sec:concl}
+\pend{Escribe 4--6 conclusiones apoyadas en tus datos. Ideas:}
+\begin{itemize}
+\item \pend{La posición de los picos coincide con $k=f/\Delta f$ (V1, V4).}
+\item \pend{La pérdida por \emph{scalloping} medida fue de \_\_ dB frente a 1.42 dB teóricos.}
+\item \pend{El aliasing hace indistinguibles 7 y 9\,kHz: se necesita filtrar antes del ADC.}
+\item \pend{El sistema usa $\approx10$\,\% del tiempo disponible, con 0 pérdidas.}
+\item \pend{El ruido del ADC del ESP32 limita la SNR; la ganancia analógica la mejora.}
+\end{itemize}
+
+% =============================================================================
+\begin{thebibliography}{9}
+\bibitem{harris} F.~J. Harris, ``On the use of windows for harmonic analysis with
+the discrete Fourier transform,'' \emph{Proc. IEEE}, vol.~66, no.~1, pp.~51--83, 1978.
+\bibitem{oppenheim} A.~V. Oppenheim y R.~W. Schafer, \emph{Discrete-Time Signal
+Processing}, 3.\textordfeminine\ ed. Upper Saddle River, NJ: Pearson, 2010.
+\bibitem{cooley} J.~W. Cooley y J.~W. Tukey, ``An algorithm for the machine
+calculation of complex Fourier series,'' \emph{Math. Comput.}, vol.~19, pp.~297--301, 1965.
+\bibitem{iso16} International Organization for Standardization, \emph{ISO 16:1975
+Acoustics --- Standard tuning frequency}, 1975.
+\bibitem{espidf} Espressif Systems, \emph{ESP-IDF Programming Guide: ADC Continuous
+Mode Driver y FreeRTOS}, 2026.
+\bibitem{mcp6002} Microchip Technology, \emph{MCP6001/2/4 1\,MHz, Low-Power Op Amp},
+hoja de datos.
+\end{thebibliography}
+
+% =============================================================================
+% ANEXOS (no cuentan en el límite de 12 páginas)
+\appendices
+\section{Código fuente}
+El código completo está en \pend{enlace al repositorio o archivo .zip}:
+\texttt{src/} (firmware), \texttt{pc/} (receptor y extras) y \texttt{tests/}.
+
+\end{document}

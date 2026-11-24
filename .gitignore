@@ -1,68 +1,13 @@
-# ESP32 Spectrum Analyzer - Git Ignore
-
-# Build directories
+# PlatformIO (compilación y archivos locales del IDE)
 .pio/
-build/
-dist/
-*.bin
-*.elf
-*.map
-
-# IDE files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# PlatformIO
-.pioenvs/
-.piolibdeps/
-
-# ESP-IDF
-build/
-sdkconfig
-sdkconfig.old
-*.bin
-*.elf
-*.map
-partition_table/
-bootloader/
-
-# Logs
-*.log
-serial.log
-
-# Temporary files
-*.tmp
-*.temp
-temp/
+.vscode/.browse.c_cpp.db*
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch
 
 # Python
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-.Python
-venv/
-env/
 
-# Node.js (if web dashboard used)
-node_modules/
-npm-debug.log
-
-# TFT_eSPI User_Setup (local config)
-User_Setup.h
-User_Setup_Select.h
-
-# Secrets (WiFi credentials, API keys)
-secrets.h
-config.local.h
-
-# Test outputs
-test_output/
-coverage/
+# Copias descomprimidas del ZIP del reporte (el ZIP sí se conserva)
+docs/reporte/reporte_overleaf/
