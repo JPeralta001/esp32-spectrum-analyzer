@@ -1,0 +1,12 @@
+Práctica 2 - Prueba V5 (desempeño temporal)
+Fecha:                         20261124_161431
+Fuente:                        ESP32 ADC (micrófono)
+Duración:                      300.4 s
+Tramas recibidas en la PC:     6008   (esperadas a 20/s: 6008)
+Tramas perdidas (contador):    0
+Bytes descartados (sincronía): 0
+Tasa de actualización medida:  20.001 espectros/s (teórica 20)
+Procesamiento por trama ESP32: media 4.880 ms, máximo 4.886 ms (presupuesto: 50 ms)
+Tramas enviadas por el ESP32:  5987
+Descartes ESP32 adq/tx:        0 / 0
+Desbordes audio inyectado/ADC: 0 / 0
