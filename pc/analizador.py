@@ -266,6 +266,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_wavs()
         self._apply_source_ui()
         self.update_nyquist_info()
+        self.apply_x_range()
 
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -405,19 +406,33 @@ class MainWindow(QtWidgets.QMainWindow):
         # Escribe cualquier fs y presiona Enter (o usa las flechas). keyboardTracking=False:
         # el cambio se aplica al terminar de escribir, no con cada tecla.
         row_fs = QtWidgets.QHBoxLayout()
-        self.sp_fs = QtWidgets.QSpinBox()
-        self.sp_fs.setRange(FS_MIN, FS_MAX)
-        self.sp_fs.setSingleStep(100)
-        self.sp_fs.setValue(FS)
-        self.sp_fs.setSuffix(" Hz")
+        # fs en kHz: se escribe "16" para 16 000 Hz o "1.6" para 1600 Hz. Locale C para que el
+        # separador decimal sea siempre el punto, sin importar la configuración de Windows.
+        self.sp_fs = QtWidgets.QDoubleSpinBox()
+        self.sp_fs.setLocale(QtCore.QLocale(QtCore.QLocale.Language.C))
+        self.sp_fs.setDecimals(3)
+        self.sp_fs.setRange(FS_MIN / 1000, FS_MAX / 1000)
+        self.sp_fs.setSingleStep(0.5)
+        self.sp_fs.setValue(FS / 1000)
+        self.sp_fs.setSuffix(" kHz")
         self.sp_fs.setKeyboardTracking(False)
         self.sp_fs.valueChanged.connect(self.on_fs_changed)
         btn_fs16 = QtWidgets.QPushButton("16 kHz (práctica)")
-        btn_fs16.clicked.connect(lambda: self.sp_fs.setValue(FS))
+        btn_fs16.clicked.connect(lambda: self.sp_fs.setValue(FS / 1000))
         row_fs.addWidget(QtWidgets.QLabel("fs ="))
         row_fs.addWidget(self.sp_fs, 1)
         row_fs.addWidget(btn_fs16)
         fv.addLayout(row_fs)
+        # Vista más allá de fs/2: dibuja el ESPEJO del espectro (|X[N-k]| = |X[k]|), no datos nuevos
+        # Vista del eje X. Más allá de fs/2 NO hay datos nuevos: el espectro de una señal
+        # muestreada se repite cada fs y, dentro de cada periodo, se refleja en fs/2.
+        # El dato es el ancho de la vista en múltiplos de fs.
+        self.cb_view = QtWidgets.QComboBox()
+        self.cb_view.addItem("Vista: medido, 0 – fs/2 (práctica)", 0.5)
+        self.cb_view.addItem("Vista: 1 periodo, 0 – fs (con espejo)", 1.0)
+        self.cb_view.addItem("Vista: 2 periodos, 0 – 2·fs (repetición)", 2.0)
+        self.cb_view.currentIndexChanged.connect(lambda *_: self.apply_x_range())
+        fv.addWidget(self.cb_view)
         self.lbl_nyq = QtWidgets.QLabel("")
         self.lbl_nyq.setWordWrap(True)
         self.lbl_nyq.setStyleSheet("font-size: 11px;")
@@ -463,7 +478,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sp_a4.setSuffix(" Hz")
         self.sp_a4.valueChanged.connect(lambda x: setattr(self.detector, "a4", x))
         self.chk_zoom = QtWidgets.QCheckBox("Zoom 0–4 kHz")
-        self.chk_zoom.toggled.connect(lambda on: self.plot.setXRange(0, min(4000, self.fs / 2) if on else self.fs / 2, padding=0))
+        self.chk_zoom.toggled.connect(lambda *_: self.apply_x_range())
         f.addRow("Umbral mínimo:", self.sp_thr)
         f.addRow("La4 =", self.sp_a4)
         f.addRow(self.chk_zoom)
@@ -521,6 +536,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.curve = self.plot.plot(self.freqs, np.full(N_BINS, -120.0), pen=pg.mkPen("#3fb6ff", width=1.5))
         self.peak_line = pg.InfiniteLine(angle=90, pen=pg.mkPen("#ff5a5a", style=QtCore.Qt.PenStyle.DashLine))
         self.plot.addItem(self.peak_line)
+        # Imágenes del espectro (espejos y copias), en gris punteado para no confundirlas con lo
+        # medido. connect="finite": los NaN separan los tramos de cada periodo.
+        self.curve_images = self.plot.plot([], [], connect="finite",
+                                           pen=pg.mkPen("#8a9199", width=1.0, style=QtCore.Qt.PenStyle.DotLine))
+        self.fold_lines = []                     # líneas verticales en m·fs/2 (se crean al cambiar la vista)
         right.addWidget(self.plot, 1)
 
         self.scope_plot = pg.PlotWidget()
@@ -675,21 +695,64 @@ class MainWindow(QtWidgets.QMainWindow):
     # ------------------------------------------------- Nyquist (EXTRA) ---
     def on_fs_changed(self, *_):
         """Cambia fs: avisa al ESP32 y ajusta eje de frecuencia, Δf, detector y fuentes."""
-        self.fs = int(self.sp_fs.value())
+        self.fs = int(round(self.sp_fs.value() * 1000))
         self.df = self.fs / 2048
         self.freqs = freq_axis(self.fs)
         self.detector.df = self.df
         self.tracker.reset()
         self.pc_source.fs = self.fs
+        if isinstance(self.pc_source, WavSource):
+            self.pc_source.reset()               # el WAV vuelve al inicio: la fase de muestreo es repetible
         self.update_wav_label()
-        self.plot.setLimits(xMin=0, xMax=self.fs / 2, yMin=-120, yMax=0)
-        self.plot.setXRange(0, min(4000, self.fs / 2) if self.chk_zoom.isChecked() else self.fs / 2, padding=0)
+        self.apply_x_range()
         self.scope_plot.setXRange(0, 512 * 1000.0 / self.fs, padding=0)
         self.curve.setData(self.freqs, np.full(N_BINS, -120.0))
         self.level_hist.clear()
         if self.link:
             self.link.send(build_set_fs_command(self.fs))
         self.update_nyquist_info()
+
+    def view_periods(self) -> float:
+        """Ancho de la vista en múltiplos de fs: 0.5 (solo lo medido), 1 o 2."""
+        return float(self.cb_view.currentData())
+
+    def apply_x_range(self):
+        """Eje X de 0 a (vista)·fs. Con zoom: 0..4 kHz. Dibuja una línea en cada múltiplo de fs/2."""
+        x_max = self.fs * self.view_periods()
+        self.plot.setLimits(xMin=0, xMax=x_max, yMin=-120, yMax=0)
+        self.plot.setXRange(0, min(4000, x_max) if self.chk_zoom.isChecked() else x_max, padding=0)
+        for line in self.fold_lines:
+            self.plot.removeItem(line)
+        self.fold_lines = []
+        n_folds = int(round(2 * self.view_periods()))           # fs/2, fs, 3fs/2, ... hasta el borde
+        names = {1: "fs/2", 2: "fs", 3: "3fs/2", 4: "2fs"}
+        for m in range(1, n_folds):
+            color = "#f39c12" if m % 2 else "#c0392b"            # naranja: espejo; rojo: inicio de periodo
+            line = pg.InfiniteLine(pos=m * self.fs / 2, angle=90, pen=pg.mkPen(color, width=1.2),
+                                   label=names.get(m, f"{m}fs/2"),
+                                   labelOpts={"position": 0.95, "color": color})
+            self.plot.addItem(line)
+            self.fold_lines.append(line)
+        if n_folds <= 1:
+            self.curve_images.setData([], [])
+
+    def spectrum_images(self, db: np.ndarray):
+        """Imágenes del espectro medido (0..fs/2) en el resto de la vista.
+
+        El espectro de una señal muestreada es periódico con periodo fs y, como la señal es
+        real, simétrico dentro de cada periodo. Un componente en f aparece en m·fs + f (copias)
+        y en m·fs - f (espejos), para todo entero m.
+        """
+        f, y = self.freqs[1:], db[1:]                            # bin 0 sin significado físico
+        xs, ys = [], []
+        periods = int(np.ceil(self.view_periods()))
+        for m in range(periods + 1):
+            if m > 0:                                            # copia trasladada: m·fs + f
+                xs += [m * self.fs + f, [np.nan]]
+                ys += [y, [np.nan]]
+            xs += [(m + 1) * self.fs - f, [np.nan]]              # espejo: (m+1)·fs - f
+            ys += [y, [np.nan]]
+        return np.concatenate(xs), np.concatenate(ys)
 
     def update_wav_label(self):
         """Describe el WAV elegido y, si su frecuencia difiere de fs, cómo se remuestrea en modo USB."""
@@ -818,6 +881,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.bar_level.setValue(int(max(-100, min(0, lvl))))
         self.lbl_level_peak.setText(f"{max(self.level_hist):.0f} dBFS")
         self.curve.setData(self.freqs, db)
+        if self.view_periods() > 0.5:
+            self.curve_images.setData(*self.spectrum_images(db))
 
         # [5.2 e] Pico máximo. Se ignora el bin 0 (sin significado físico tras quitar DC).
         # Se muestra el bin entero k y la frecuencia refinada con interpolación parabólica

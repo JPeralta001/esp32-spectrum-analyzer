@@ -1,94 +1,64 @@
 # Práctica 2: analizador de espectro en tiempo real con ESP32
 
-Señales y Sistemas · 2.ª parte: análisis en el dominio de la frecuencia · Entrega: 02/dic/2026
+**Señales y Sistemas** · Posgrado en Electrónica y Telecomunicaciones, CICESE · Jose Alberto Peralta Escobedo · Entrega: 2 de diciembre de 2026
 
-El ESP32 muestrea a 16 kHz con su ADC (DMA), calcula una FFT de 2048 puntos con ventana de Hann, la expresa en dBFS, la cuantifica a 8 bits y la envía a la PC con el protocolo de la Tabla 3. En la PC, un receptor en Python la grafica en tiempo real. Como extras: detección de notas con un piano (Extra B), etapa analógica con micrófono electret (Extra A) y herramientas de diagnóstico.
+El ESP32 adquiere la señal con su ADC en modo continuo (DMA) a f<sub>s</sub> = 16 kHz, calcula cada 50 ms una FFT de N = 2048 puntos con ventana de Hann, expresa la magnitud en dBFS, la cuantifica a 8 bits y la envía a la PC con el protocolo de la Tabla 3. En la PC, un receptor en Python sincroniza las tramas, detecta pérdidas y grafica el espectro en tiempo real.
 
-## Documentación
+Extras: etapa analógica con micrófono electret y filtro antialiasing Sallen-Key (Extra A), identificación de notas de la octava 5 (Extra B) y demostración del criterio de Nyquist con f<sub>s</sub> variable.
 
-| Documento | Para qué |
-|---|---|
-| [docs/PASOS.md](docs/PASOS.md) | **Paso a paso:** cada requisito con su código, dónde está (archivo:línea) y qué hace cada parte |
-| [docs/CUESTIONARIO.md](docs/CUESTIONARIO.md) | Respuestas desarrolladas de P1–P5 |
-| [docs/VALIDACION.md](docs/VALIDACION.md) | Cómo hacer V1–V5 **con el ADC real** sin generador, qué debe salir y las «advertencias de interpretación» del PDF |
-| [docs/AUDITORIA.md](docs/AUDITORIA.md) | Revisión honesta contra el PDF: qué cumple, qué se adaptó y por qué, qué es extra, qué falta |
-| [docs/EXTRA_A_HARDWARE.md](docs/EXTRA_A_HARDWARE.md) | Circuito del micrófono, ruido medido, diagnóstico sin instrumentos |
-| [docs/EXTRA_B_NOTAS.md](docs/EXTRA_B_NOTAS.md) | Algoritmo de detección de notas y resultados |
-| [docs/NYQUIST.md](docs/NYQUIST.md) | **Demostración de Nyquist** con fs variable: qué señales usar y qué debe verse |
-| [docs/reporte/](docs/reporte/LEEME.md) | **Plantilla del reporte para Overleaf** (IEEE, 2 columnas) y generador de figuras |
-
-## Estructura: qué es de la actividad principal y qué es extra
+## Estructura
 
 ```
-esp32-spectrum-analyzer/
-├── platformio.ini                     configuración de PlatformIO (versión fija de la plataforma)
-│
-├── src/                               ══ ACTIVIDAD 1: FIRMWARE ══
-│   ├── main.cpp                       5.1 a) adquisición (ADC + DMA, tramas de 2048 con salto de 800)
-│   │                                  5.1 c) transmisión (Tabla 3) · 3 tareas en sus núcleos + colas
-│   ├── dsp.h                          5.1 b) Pasos 1-7: quitar DC, Hann, FFT, magnitud, dBFS, saturar, 8 bits
-│   └── extras.h                       EXTRA: voltímetro/osciloscopio de diagnóstico (no requerido)
-│
-├── pc/                                ══ PROGRAMAS DE LA PC ══
-│   ├── analizador.py                  GUI completa: Actividad 2 + todos los extras (la que usas normalmente)
-│   ├── actividad2_receptor/           ══ ACTIVIDAD 2 ══
-│   │   ├── receptor_basico.py         5.2 a-e SOLO lo que pide la actividad (corto, para la defensa)
-│   │   └── protocolo.py               receptor que usa la GUI completa (Tabla 3 + paquetes extra)
-│   ├── extra_b_notas/                 EXTRA B (+20): detector_notas.py
-│   ├── extra_a_diagnostico/           EXTRA A (apoyo): diagnostico.py (voltímetro, osciloscopio)
-│   ├── pruebas_sin_hardware/          EXTRA: audios de prueba, generador por la salida de audio,
-│   │                                  audio inyectado por USB (sin ADC)
-│   └── requirements.txt
-│
-├── tests/                             pruebas automáticas (sin hardware + grabaciones reales)
-└── docs/                              documentación (ver tabla de arriba)
+├── platformio.ini            configuración del proyecto (PlatformIO)
+├── src/                      ACTIVIDAD 1: firmware del ESP32
+│   ├── main.cpp              adquisición (ADC + DMA, tramas de 2048 con salto de 800),
+│   │                         tres tareas de FreeRTOS con colas, transmisión (Tabla 3)
+│   ├── dsp.h                 Pasos 1-7: quitar DC, Hann, FFT, magnitud, dBFS, saturar, 8 bits
+│   └── extras.h              (extra) diagnóstico: voltímetro y osciloscopio
+├── pc/                       ACTIVIDAD 2: programas de la PC
+│   ├── actividad2_receptor/
+│   │   ├── receptor_basico.py    receptor mínimo: solo los incisos 5.2 a-e
+│   │   └── protocolo.py          protocolo que usa la interfaz completa
+│   ├── analizador.py         interfaz completa: receptor + extras
+│   ├── extra_b_notas/        EXTRA B: detección de notas
+│   ├── extra_a_diagnostico/  EXTRA A: diagnóstico del circuito analógico
+│   ├── pruebas_sin_hardware/ señales de prueba (WAV y generador)
+│   ├── capturas/             capturas de espectro (PNG + CSV) y resultado de V5
+│   └── images/               capturas de la detección de notas
+└── evidencia/                fotos del procedimiento manuscrito y del montaje
 ```
 
-## Cómo usarlo
+## Correspondencia con lo solicitado
 
-En esta PC usa **`py`** en lugar de `python` (el comando `python` abre la Microsoft Store). En VS Code todo está en `Ctrl+Shift+P` → **Tasks: Run Task**.
-
-| Tarea | Comando |
+| Requisito | Dónde |
 |---|---|
-| Compilar y subir el firmware | Tarea «2. Firmware: compilar y subir al ESP32» (o el botón → de PlatformIO) |
-| Receptor mínimo de la Actividad 2 | `cd pc/actividad2_receptor` → `py receptor_basico.py COM6` |
-| GUI completa | Tarea «3. Abrir la GUI» o `cd pc` → `py analizador.py` |
-| Pruebas automáticas | Tarea «4. Pruebas sin hardware» o `py tests/test_pipeline.py` |
+| 5.1 a) Adquisición con `adc_continuous` + DMA a 16 kHz, tramas de 2048 con 800 nuevas | `src/main.cpp`: `adc_open()`, `task_acquisition()`, `push()` |
+| 5.1 b) Quitar DC, Hann, FFT, dBFS, 8 bits | `src/dsp.h`: `SpectrumEngine::process()` |
+| 5.1 c) Transmisión según la Tabla 3; única tarea que usa el puerto serie | `src/main.cpp`: `task_processing()` (cabecera), `task_serial()` (envío) |
+| Tres tareas en sus núcleos, comunicadas por colas | `src/main.cpp`: `setup()` |
+| 5.2 a–e) Sincronía, `N_BINS`, pérdidas, Ec. (11), gráfica en Hz con eje fijo, pico máximo | `pc/actividad2_receptor/receptor_basico.py` |
+| V5) Tiempo de procesamiento, pérdidas y tasa | `pc/capturas/V5_resultado_*.txt` |
+| Extra A) Etapa analógica | Reporte, Sección V; fotos en `evidencia/circuito/` |
+| Extra B) Notas de la octava 5 | `pc/extra_b_notas/detector_notas.py`; capturas en `pc/images/` |
 
-* **No abras el Serial Monitor** mientras usas la GUI: el puerto solo admite un programa a la vez.
-* Si una subida falla con *«Wrong boot mode»*, reinténtala o mantén presionado **BOOT** al empezar a subir.
-* El ESP32 transmite tramas de la Tabla 3 **desde que arranca**, sin necesidad de comandos.
+## Cómo ejecutarlo
 
-### En la GUI
-1. Elige el puerto y presiona **Conectar**.
-2. Elige la **fuente**:
-   * **🎤 ADC del ESP32:** mide lo que entra a GPIO34 (micrófono, o la salida de audio de la PC con la casilla 🔈 para V1–V4; ver [VALIDACION.md](docs/VALIDACION.md)).
-   * **💻 Audio inyectado por USB (EXTRA):** la GUI manda muestras por el cable y **no pasan por el ADC**. Sirve para probar el procesamiento sin hardware.
-3. Presiona **▶ Iniciar**. Las capturas (📷) y la prueba V5 se guardan en `pc/capturas/`.
+**Firmware.** Abrir la carpeta en VS Code con PlatformIO y presionar *Upload*. La plataforma (pioarduino 61.04.00, ESP-IDF 6.1) está fijada en `platformio.ini`. Al arrancar, el ESP32 transmite tramas de la Tabla 3 sin necesidad de comandos.
 
-## Detalles técnicos
+**PC** (Python 3.10 o posterior):
+```bash
+pip install -r pc/requirements.txt
+python pc/actividad2_receptor/receptor_basico.py COM6   # receptor mínimo (Actividad 2)
+python pc/analizador.py                                  # interfaz completa
+```
 
-* **Plataforma:** pioarduino **61.04.00** (Arduino-ESP32 4.0.0 / ESP-IDF 6.1.1), fijada en `platformio.ini`. `cache_dir = C:/pioc` evita que la instalación falle en Windows por rutas de más de 260 caracteres.
-* **Muestreo en el ESP32 clásico:** el driver exige al menos 20 kHz, así que se muestrea a 32 kHz y se promedian pares (16 kHz efectivos). Ver [AUDITORIA.md](docs/AUDITORIA.md).
-* **Protocolo** (ESP32 → PC): trama de la Tabla 3 `AA 55 | contador u16 | N_BINS u16 | q[1024]` (little-endian, 1030 B). Paquetes extra, **solo si la GUI los pide**: estadísticas `AA 56` (V5) y osciloscopio `AA 57`. De la PC al ESP32 van comandos `A5 5A | cmd | len u16 | datos | checksum`.
+En la interfaz: elegir el puerto, **Conectar**, fuente **ADC del ESP32** y **▶ Iniciar**.
 
-### Audios de prueba (`pc/pruebas_sin_hardware/audios/`)
+## Notas técnicas
 
-| Archivo | Uso | Qué esperar |
-|---|---|---|
-| `V1_seno_1000Hz_{0,-12,-40}dBFS.wav` | V1 / Tabla 2 | Pico en k = 128 a ≈ 0, −12 y −40 dBFS |
-| `V2_seno_1003.9Hz_0dBFS.wav` | V2 | Bins 128 y 129 iguales, 1.42 dB abajo |
-| `V3_cuadrada_500Hz.wav` | V3 | Impares a 20·log10(1/k); limitada en banda |
-| `V4_alias_{7,9,12}kHz_fs48k.wav` | V4 | 7 → 7 kHz, 9 → 7 kHz, 12 → 4 kHz |
-| `V5_ruido_blanco.wav` | — | Piso plano, sin notas |
-| `NOTAS_octava5_*.wav`, `NOTAS_barrido_C2_C6.wav`, `AFINACION_La4_desafinado.wav` | Extra B | Notas de la octava 5, barrido del piano y colores de afinación |
+* **Muestreo:** en el ESP32 clásico el driver no admite menos de 20 kHz; se muestrea a 32 kHz y se promedia cada par de muestras para obtener 16 kHz. Ese promedio es un filtro FIR con \|H(f)\| = \|cos(πf/32 000)\|, descrito en el reporte.
+* **Protocolo extra:** además de la trama de la Tabla 3, la interfaz completa puede pedir paquetes de estadísticas (`AA 56`) y de osciloscopio (`AA 57`). Sin comandos, el flujo contiene solo tramas de la Tabla 3.
 
-## Problemas frecuentes
+## Uso de inteligencia artificial
 
-| Problema | Solución |
-|---|---|
-| No aparece el puerto | Instalar el driver CP210x/CH340 y probar otro cable USB |
-| «No se pudo abrir el puerto» / «Acceso denegado» | Cerrar el Serial Monitor, la GUI u otro programa que use el puerto |
-| Espectro plano con el micrófono | Seguir el diagnóstico de [EXTRA_A_HARDWARE.md](docs/EXTRA_A_HARDWARE.md) (¿el op-amp está alimentado por los pines 8 y 4?) |
-| El osciloscopio no muestra nada | El ESP32 tiene un firmware anterior: súbelo de nuevo |
-| Nota equivocada | Ajustar el «Umbral mínimo» en la GUI; acercar la fuente de sonido |
+El firmware, el receptor y parte de la redacción se desarrollaron con apoyo del asistente de IA Claude (Anthropic). Las mediciones, la validación experimental y el armado del circuito fueron realizados por el autor.

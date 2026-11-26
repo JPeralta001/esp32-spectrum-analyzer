@@ -107,6 +107,18 @@ def main():
     fase = 2 * np.pi * (f0 * t + (f1 - f0) * t ** 2 / (2 * dur))      # f(t) = f0 + (f1-f0)·t/dur
     save("NYQUIST_barrido_100Hz_20kHz_fs48k.wav", 0.5 * np.sin(fase), rate=r)
 
+    # --- Nyquist (demostración): tono de 1000 Hz con fs = 2 kHz, justo en fs/2 ---
+    # Con 2 muestras por ciclo lo que se mide depende de la FASE del tono:
+    #   seno     -> las muestras caen en los cruces por cero: todas valen 0 (desaparece)
+    #   coseno   -> caen en los picos (+A, -A, +A...): se ve el tono completo
+    #   fase 45° -> caen en ±A·sin(45°) = ±0.707·A: se ve 3 dB más bajo
+    # Duración múltiplo exacto del periodo (16 muestras a 16 kHz): el bucle no rompe la fase.
+    t = np.arange(6 * FS) / FS
+    amp = db(-6)
+    save("NYQUIST_seno_1000Hz_-6dBFS.wav", amp * np.sin(2 * np.pi * 1000 * t))
+    save("NYQUIST_coseno_1000Hz_-6dBFS.wav", amp * np.cos(2 * np.pi * 1000 * t))
+    save("NYQUIST_fase45_1000Hz_-6dBFS.wav", amp * np.sin(2 * np.pi * 1000 * t + np.pi / 4))
+
     # --- Extra B: notas de la octava 5 ---
     octava5 = [72 + i for i in range(12)]             # Do5 ... Si5
     harm_piano = [1.0, 0.5, 0.3, 0.15, 0.08]
