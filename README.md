@@ -25,7 +25,7 @@ Extras: etapa analógica con micrófono electret y filtro antialiasing Sallen-Ke
 │   ├── pruebas_sin_hardware/ señales de prueba (WAV y generador)
 │   ├── capturas/             capturas de espectro (PNG + CSV) y resultado de V5
 │   └── images/               capturas de la detección de notas
-└── evidencia/                fotos del procedimiento manuscrito y del montaje
+└── evidencia/                desarrollo manuscrito del cuestionario previo
 ```
 
 ## Correspondencia con lo solicitado
@@ -38,7 +38,7 @@ Extras: etapa analógica con micrófono electret y filtro antialiasing Sallen-Ke
 | Tres tareas en sus núcleos, comunicadas por colas | `src/main.cpp`: `setup()` |
 | 5.2 a–e) Sincronía, `N_BINS`, pérdidas, Ec. (11), gráfica en Hz con eje fijo, pico máximo | `pc/actividad2_receptor/receptor_basico.py` |
 | V5) Tiempo de procesamiento, pérdidas y tasa | `pc/capturas/V5_resultado_*.txt` |
-| Extra A) Etapa analógica | Reporte, Sección V; fotos en `evidencia/circuito/` |
+| Extra A) Etapa analógica | Reporte, Sección V (esquemático y cálculos) |
 | Extra B) Notas de la octava 5 | `pc/extra_b_notas/detector_notas.py`; capturas en `pc/images/` |
 
 ## Resultados principales
