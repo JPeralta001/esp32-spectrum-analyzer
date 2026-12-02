@@ -41,9 +41,37 @@ Extras: etapa analógica con micrófono electret y filtro antialiasing Sallen-Ke
 | Extra A) Etapa analógica | Reporte, Sección V; fotos en `evidencia/circuito/` |
 | Extra B) Notas de la octava 5 | `pc/extra_b_notas/detector_notas.py`; capturas en `pc/images/` |
 
+## Resultados principales
+
+Prueba V5 de 5 minutos con el micrófono (`pc/capturas/V5_resultado_20261124_161431.txt`):
+
+| Medición | Resultado |
+|---|---|
+| Duración de la prueba | 300.4 s |
+| Tramas recibidas en la PC | 6008 de 6008 esperadas |
+| Tramas perdidas (por contador) | 0 |
+| Bytes descartados por pérdida de sincronía | 0 |
+| Tasa de actualización | 20.001 espectros/s (teórica: 20) |
+| Procesamiento por trama en el ESP32 | media 4.880 ms, máximo 4.886 ms (presupuesto: 50 ms, ≈ 10 %) |
+
+Las capturas individuales de espectro (PNG + CSV) y su resumen están en `pc/capturas/` (`capturas.csv`).
+
+## Hardware y conexiones
+
+| Elemento | Detalle |
+|---|---|
+| Placa | ESP32 DevKit V1 (ESP32-WROOM-32), entorno `esp32dev` |
+| Entrada analógica | **GPIO34** (ADC1, canal 6), 12 bits, atenuación de 12 dB (escala completa ≈ 3.1 V) |
+| Puerto serie | USB, **921 600 bps** |
+| Etapa analógica (Extra A) | Micrófono electret → preamplificador → filtro antialiasing Sallen-Key → GPIO34 |
+
+`platformio.ini` incluye también un entorno opcional `esp32s3` (ESP32-S3, entrada en GPIO4).
+
 ## Cómo ejecutarlo
 
 **Firmware.** Abrir la carpeta en VS Code con PlatformIO y presionar *Upload*. La plataforma (pioarduino 61.04.00, ESP-IDF 6.1) está fijada en `platformio.ini`. Al arrancar, el ESP32 transmite tramas de la Tabla 3 sin necesidad de comandos.
+
+> En Windows, `platformio.ini` usa `cache_dir = C:/pioc` para evitar el límite de 260 caracteres en las rutas al instalar la plataforma. La primera compilación descarga la plataforma y tarda varios minutos.
 
 **PC** (Python 3.10 o posterior):
 ```bash
@@ -52,7 +80,11 @@ python pc/actividad2_receptor/receptor_basico.py COM6   # receptor mínimo (Acti
 python pc/analizador.py                                  # interfaz completa
 ```
 
+Sustituir `COM6` por el puerto donde aparezca el ESP32 (Administrador de dispositivos en Windows, `/dev/ttyUSB0` en Linux).
+
 En la interfaz: elegir el puerto, **Conectar**, fuente **ADC del ESP32** y **▶ Iniciar**.
+
+**Señales de prueba.** `pc/pruebas_sin_hardware/audios/` contiene los WAV para las pruebas V1–V5, la detección de notas y la demostración de Nyquist. Se regeneran con `python pc/pruebas_sin_hardware/generar_audios.py`.
 
 ## Notas técnicas
 
