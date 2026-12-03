@@ -23,7 +23,7 @@ Extras: etapa analógica con micrófono electret y filtro antialiasing Sallen-Ke
 │   ├── extra_b_notas/        EXTRA B: detección de notas
 │   ├── extra_a_diagnostico/  EXTRA A: diagnóstico del circuito analógico
 │   ├── pruebas_sin_hardware/ señales de prueba (WAV y generador)
-│   ├── capturas/             capturas de espectro (PNG + CSV) y resultado de V5
+│   ├── capturas/             capturas de espectro, resultados de V5 y validación V1–V4
 │   └── images/               capturas de la detección de notas
 └── evidencia/                cuestionario manuscrito y fotos del montaje
 ```
@@ -54,7 +54,19 @@ Prueba V5 de 5 minutos con el micrófono (`pc/capturas/V5_resultado_20261124_161
 | Tasa de actualización | 20.001 espectros/s (teórica: 20) |
 | Procesamiento por trama en el ESP32 | media 4.880 ms, máximo 4.886 ms (presupuesto: 50 ms, ≈ 10 %) |
 
-Las capturas individuales de espectro (PNG + CSV) y su resumen están en `pc/capturas/` (`capturas.csv`).
+Una segunda corrida de 5 minutos (`pc/capturas/V5_resultado_20261203_003559.txt`) dio 0 tramas perdidas, 19.99 espectros/s y 4.881 ms de procesamiento medio.
+
+## Imágenes del proyecto
+
+| Carpeta | Contenido |
+|---|---|
+| [`pc/capturas/validacion_V1_V4/figuras/`](pc/capturas/validacion_V1_V4/figuras/) | Figuras de las pruebas V1–V4 y de la respuesta medida de la etapa analógica (Extra A) |
+| [`pc/capturas/gui_V1_V4/`](pc/capturas/gui_V1_V4/) | Capturas de la interfaz durante V1–V4 y la comparación con y sin filtro |
+| [`pc/capturas/`](pc/capturas/) | Capturas de espectro tomadas con la interfaz; `capturas.csv` resume el pico de cada una |
+| [`pc/images/`](pc/images/) | Detección de notas de la octava 5 (Extra B) |
+| [`evidencia/`](evidencia/) | Fotos del montaje y cuestionario manuscrito |
+
+La tabla de resultados de V1–V4 está en [`pc/capturas/validacion_V1_V4/RESULTADOS.md`](pc/capturas/validacion_V1_V4/RESULTADOS.md).
 
 ## Hardware y conexiones
 

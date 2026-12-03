@@ -12,3 +12,6 @@ tests/
 # Archivos de trabajo del reporte (plantilla, figuras, scripts). Solo se publica el PDF final.
 docs/reporte/*
 !docs/reporte/*.pdf
+
+# Guía personal (no se publica)
+MI_GUIA.md
